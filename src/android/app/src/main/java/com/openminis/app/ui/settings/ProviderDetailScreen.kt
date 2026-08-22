@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -67,6 +66,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -972,16 +972,26 @@ private fun AvailableModelsSheet(
         mutableStateOf(initiallySelectedIds.toSet())
     }
     val keywords = query.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
-    val filtered = models.filter { model ->
-        (!hideSelected || model.id !in selectedIds) &&
-            keywords.all { keyword ->
-                model.id.contains(keyword, ignoreCase = true) ||
-                    model.displayName.contains(keyword, ignoreCase = true)
-            }
-    }
+    val filtered = models
+        .asSequence()
+        .filter { model ->
+            (!hideSelected || model.id !in selectedIds) &&
+                keywords.all { keyword ->
+                    model.id.contains(keyword, ignoreCase = true) ||
+                        model.displayName.contains(keyword, ignoreCase = true)
+                }
+        }
+        // Stable, case-insensitive A–Z order. Display name is primary because
+        // that is what the row surfaces; model id breaks ties predictably.
+        .sortedWith(
+            compareBy<LLMModel> { it.displayName.lowercase(java.util.Locale.ROOT) }
+                .thenBy { it.id.lowercase(java.util.Locale.ROOT) },
+        )
+        .toList()
     val filteredIds = filtered.mapTo(mutableSetOf()) { it.id }
     val allFilteredSelected = filteredIds.isNotEmpty() && filteredIds.all { it in selectedIds }
 
+    val sheetHeight = (LocalConfiguration.current.screenHeightDp.dp * 0.92f)
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -990,7 +1000,12 @@ private fun AvailableModelsSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .fillMaxHeight(0.92f)
+                // Explicit height (not fillMaxHeight fraction): ModalBottomSheet
+                // measures content with a loose max height and otherwise
+                // re-shrinks when "hide selected" temporarily shortens the
+                // list. A fixed screen-derived height stays expanded when the
+                // switch is turned off again.
+                .height(sheetHeight)
                 .imePadding()
                 .navigationBarsPadding()
                 .padding(horizontal = 16.dp),
