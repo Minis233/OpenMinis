@@ -9,17 +9,21 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.IosShare
@@ -30,6 +34,8 @@ import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.CheckBox
 import androidx.compose.material.icons.filled.CheckBoxOutlineBlank
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.Visibility
@@ -43,6 +49,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -67,6 +74,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.stringResource
 import com.openminis.app.data.model.ProviderType
+import com.openminis.app.data.model.LLMModel
 import com.openminis.app.data.repository.ProviderRepository
 import com.openminis.app.logging.AppLogger
 import com.openminis.app.ui.components.MinisAlertDialog
@@ -102,9 +110,8 @@ fun ProviderDetailScreen(
     // mirrors DebugProviderMutationMethods note "Built-in entries can't be
     // deleted — set isHidden=true instead".
     var entryToDelete by remember { mutableStateOf<com.openminis.app.data.model.ModelEntry?>(null) }
-    // RikkaHub-style batch management: selected API models are hidden (so a
-    // later refresh does not bring them back), while selected custom models
-    // are deleted. Selection mode is intentionally local to this screen.
+    // RikkaHub-style batch management: selected rows are permanently removed
+    // from the active list and remain available in the fetched catalog.
     var isBatchSelecting by remember { mutableStateOf(false) }
     var selectedEntryIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var showBatchRemoveDialog by remember { mutableStateOf(false) }
@@ -143,6 +150,9 @@ fun ProviderDetailScreen(
 
     val entries = providerRepository.entriesFor(instanceId)
     var isRefreshing by remember { mutableStateOf(false) }
+    var showModelCatalog by remember { mutableStateOf(false) }
+    var availableModels by remember { mutableStateOf<List<LLMModel>>(emptyList()) }
+    var modelCatalogError by remember { mutableStateOf<String?>(null) }
 
     val exportContext = androidx.compose.ui.platform.LocalContext.current
 
@@ -548,8 +558,16 @@ fun ProviderDetailScreen(
                         isRefreshing = true
                         scope.launch {
                             try {
-                                providerRepository.refreshModels(instance)
-                                AppLogger.info(TAG, "Refreshed models for ${instance.id}")
+                                modelCatalogError = null
+                                availableModels = providerRepository.fetchAvailableModels(instance)
+                                if (availableModels.isNotEmpty()) {
+                                    showModelCatalog = true
+                                    AppLogger.info(TAG, "Fetched ${availableModels.size} available models for ${instance.id}")
+                                } else {
+                                    modelCatalogError = exportContext.getString(R.string.provider_detail_no_models_fetched)
+                                }
+                            } catch (e: Exception) {
+                                modelCatalogError = e.message ?: exportContext.getString(R.string.provider_detail_no_models_fetched)
                             } finally {
                                 isRefreshing = false
                             }
@@ -566,6 +584,15 @@ fun ProviderDetailScreen(
                 },
                 showDivider = true,
             )
+
+            if (modelCatalogError != null) {
+                Text(
+                    text = modelCatalogError!!,
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+            }
 
             if (entries.isNotEmpty()) {
                 SettingsRow(
@@ -820,6 +847,18 @@ fun ProviderDetailScreen(
         )
     }
 
+    if (showModelCatalog) {
+        AvailableModelsSheet(
+            models = availableModels,
+            initiallySelectedIds = entries.mapTo(mutableSetOf()) { it.model.id },
+            onDismiss = { showModelCatalog = false },
+            onApply = { selectedIds ->
+                providerRepository.applyCatalogSelection(instance.id, availableModels, selectedIds)
+                showModelCatalog = false
+            },
+        )
+    }
+
     if (showBatchRemoveDialog) {
         MinisAlertDialog(
             onDismissRequest = { showBatchRemoveDialog = false },
@@ -829,7 +868,7 @@ fun ProviderDetailScreen(
             isDestructive = true,
             onConfirm = {
                 providerRepository.removeEntries(selectedEntryIds)
-                AppLogger.info(TAG, "Batch removed/hidden ${selectedEntryIds.size} model entries")
+                AppLogger.info(TAG, "Batch deleted ${selectedEntryIds.size} model entries")
                 selectedEntryIds = emptySet()
                 isBatchSelecting = false
                 showBatchRemoveDialog = false
@@ -853,6 +892,121 @@ fun ProviderDetailScreen(
                 entryToDelete = null
             },
         )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AvailableModelsSheet(
+    models: List<LLMModel>,
+    initiallySelectedIds: Set<String>,
+    onDismiss: () -> Unit,
+    onApply: (Set<String>) -> Unit,
+) {
+    var query by remember { mutableStateOf("") }
+    var hideSelected by remember { mutableStateOf(false) }
+    var selectedIds by remember(initiallySelectedIds, models) {
+        mutableStateOf(initiallySelectedIds.toSet())
+    }
+    val keywords = query.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+    val filtered = models.filter { model ->
+        (!hideSelected || model.id !in selectedIds) &&
+            keywords.all { keyword ->
+                model.id.contains(keyword, ignoreCase = true) ||
+                    model.displayName.contains(keyword, ignoreCase = true)
+            }
+    }
+    val filteredIds = filtered.mapTo(mutableSetOf()) { it.id }
+    val allFilteredSelected = filteredIds.isNotEmpty() && filteredIds.all { it in selectedIds }
+
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .fillMaxHeight(0.92f)
+                .padding(horizontal = 16.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    stringResource(R.string.provider_detail_available_models),
+                    style = MaterialTheme.typography.titleLarge,
+                )
+                MinisSmallTextButton(onClick = {
+                    selectedIds = if (allFilteredSelected) {
+                        selectedIds - filteredIds
+                    } else {
+                        selectedIds + filteredIds
+                    }
+                }) {
+                    Text(
+                        if (allFilteredSelected) stringResource(R.string.provider_detail_deselect_all_models)
+                        else stringResource(R.string.provider_detail_select_all_count, filteredIds.count { it !in selectedIds }),
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    stringResource(R.string.provider_detail_hide_selected_models),
+                    modifier = Modifier.weight(1f),
+                )
+                Switch(checked = hideSelected, onCheckedChange = { hideSelected = it })
+            }
+
+            SectionTextField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = stringResource(R.string.provider_detail_filter_models),
+                trailingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                singleLine = true,
+            )
+            Spacer(Modifier.height(8.dp))
+
+            LazyColumn(modifier = Modifier.weight(1f)) {
+                items(filtered, key = { it.id }) { model ->
+                    val selected = model.id in selectedIds
+                    SettingsRow(
+                        title = model.displayName,
+                        subtitle = model.id.takeIf { it != model.displayName },
+                        onClick = {
+                            selectedIds = if (selected) selectedIds - model.id else selectedIds + model.id
+                        },
+                        showChevron = false,
+                        trailing = {
+                            Icon(
+                                if (selected) Icons.Filled.Remove else Icons.Filled.Add,
+                                contentDescription = null,
+                                tint = if (selected) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                            )
+                        },
+                        showDivider = true,
+                        minHeight = 64.dp,
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 12.dp),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                MinisTextButton(onClick = onDismiss) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+                Spacer(Modifier.width(8.dp))
+                MinisButton(onClick = { onApply(selectedIds) }) {
+                    Text(stringResource(R.string.common_save))
+                }
+            }
+        }
     }
 }
 

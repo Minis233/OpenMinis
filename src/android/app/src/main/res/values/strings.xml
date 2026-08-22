@@ -1037,7 +1037,13 @@
     <string name="provider_detail_selected_models">Selected: %1$d</string>
     <string name="provider_detail_select_all_models">Select all models</string>
     <string name="provider_detail_remove_selected_models">Remove selected models</string>
-    <string name="provider_detail_remove_selected_models_confirm">Remove %1$d selected models? API-reported models will be hidden so they stay removed after refresh; custom models will be deleted.</string>
+    <string name="provider_detail_remove_selected_models_confirm">Permanently delete %1$d selected models? They can be fetched and added again later.</string>
+    <string name="provider_detail_available_models">Available Models</string>
+    <string name="provider_detail_hide_selected_models">Hide selected models</string>
+    <string name="provider_detail_deselect_all_models">Deselect all</string>
+    <string name="provider_detail_select_all_count">Select all (%1$d)</string>
+    <string name="provider_detail_filter_models">Enter model name to filter</string>
+    <string name="provider_detail_no_models_fetched">No models were returned. Check the API key, base URL, and network.</string>
     <string name="provider_detail_sign_out">Sign Out</string>
     <string name="provider_detail_sign_in">Sign In</string>
     <string name="provider_detail_save_key">Save Key</string>

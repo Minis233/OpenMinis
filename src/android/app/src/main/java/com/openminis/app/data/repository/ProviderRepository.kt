@@ -1128,6 +1128,52 @@ class ProviderRepository(private val context: Context) {
         markInstanceFetched(instanceId)
     }
 
+    /** Apply picker selection for the fetched catalog, preserving custom/out-of-catalog models. */
+    fun applyCatalogSelection(
+        instanceId: String,
+        catalog: List<LLMModel>,
+        selectedModelIds: Set<String>,
+    ): Unit = synchronized(configLock) {
+        ensureConfigLoaded()
+        val config = workingCopy()
+        val existing = config.modelEntries.filter { it.providerInstanceId == instanceId }
+        val existingByModelId = existing.associateBy { it.baseModel.id }
+        val catalogIds = catalog.mapTo(mutableSetOf()) { it.id }
+        val removedEntryIds = existing
+            .filter { !it.isCustom && it.baseModel.id in catalogIds && it.baseModel.id !in selectedModelIds }
+            .mapTo(mutableSetOf()) { it.id }
+
+        val preserved = existing.filter {
+            it.isCustom || it.baseModel.id !in catalogIds || it.baseModel.id in selectedModelIds
+        }
+        val preservedIds = preserved.mapTo(mutableSetOf()) { it.baseModel.id }
+        val added = catalog
+            .filter { it.id in selectedModelIds && it.id !in preservedIds }
+            .map { model ->
+                val prior = existingByModelId[model.id]
+                ModelEntry(
+                    providerInstanceId = instanceId,
+                    baseModel = model.withInferredVoiceModality(),
+                    overrides = prior?.overrides ?: ModelOverrides(),
+                    isCustom = false,
+                    isHidden = false,
+                    uuid = prior?.id ?: java.util.UUID.randomUUID().toString(),
+                    userModifiedAt = prior?.userModifiedAt,
+                )
+            }
+
+        config.modelEntries.removeAll { it.providerInstanceId == instanceId }
+        config.modelEntries.addAll(preserved)
+        config.modelEntries.addAll(added)
+        if (removedEntryIds.isNotEmpty()) {
+            config.modelGroups.forEach { group ->
+                group.memberEntryIds.removeAll { it in removedEntryIds }
+            }
+            config.agentLoopModelEntryIds.removeAll { it in removedEntryIds }
+        }
+        saveConfig(config)
+    }
+
     // --- Model Entry management ---
     //
     // [T-android-provider-mutator-lock] Every read-modify-write mutator below
@@ -1185,37 +1231,17 @@ class ProviderRepository(private val context: Context) {
     }
 
     /**
-     * Batch-remove models from a provider screen.
-     *
-     * Custom entries are deleted. API-reported entries are hidden instead of
-     * physically removed because the next /models refresh would recreate them;
-     * hiding is the durable equivalent of RikkaHub's deselection model.
-     * Group and agent-loop references are pruned only for entries truly deleted.
+     * Batch-delete selected model entries and clean every reference to them.
      */
     fun removeEntries(entryIds: Set<String>): Unit = synchronized(configLock) {
         if (entryIds.isEmpty()) return@removeEntries
         ensureConfigLoaded()
         val config = workingCopy()
-        val deletedIds = config.modelEntries
-            .filter { it.id in entryIds && it.isCustom }
-            .mapTo(mutableSetOf()) { it.id }
-
-        config.modelEntries.removeAll { it.id in deletedIds }
-        for (index in config.modelEntries.indices) {
-            val entry = config.modelEntries[index]
-            if (entry.id in entryIds && !entry.isCustom && !entry.isHidden) {
-                config.modelEntries[index] = entry.copy(
-                    isHidden = true,
-                    userModifiedAt = System.currentTimeMillis(),
-                )
-            }
+        config.modelEntries.removeAll { it.id in entryIds }
+        config.modelGroups.forEach { group ->
+            group.memberEntryIds.removeAll { it in entryIds }
         }
-        if (deletedIds.isNotEmpty()) {
-            config.modelGroups.forEach { group ->
-                group.memberEntryIds.removeAll { it in deletedIds }
-            }
-            config.agentLoopModelEntryIds.removeAll { it in deletedIds }
-        }
+        config.agentLoopModelEntryIds.removeAll { it in entryIds }
         saveConfig(config)
     }
 
@@ -2121,6 +2147,61 @@ class ProviderRepository(private val context: Context) {
         return false
     }
 
+
+    /**
+     * Fetch the provider's available model catalog without changing the user's
+     * selected model entries. The settings picker uses this RikkaHub-style:
+     * fetch first, then let the user add/remove models explicitly.
+     */
+    suspend fun fetchAvailableModels(instance: ProviderInstance): List<LLMModel> {
+        var apiKey = loadApiKey(instance.id)
+        if (instance.credentialType == ProviderCredential.oauth && apiKey != null) {
+            runCatching {
+                com.openminis.app.auth.OAuthManager.forInstance(context, instance)?.validAccessToken()
+            }.getOrNull()?.let { fresh ->
+                if (fresh != apiKey) saveApiKey(instance.id, fresh)
+                apiKey = fresh
+            }
+        }
+
+        if (instance.providerType == ProviderType.openAI &&
+            instance.credentialType == ProviderCredential.oauth
+        ) {
+            return OpenAIModelsApi.fetchModelsOAuth()
+        }
+
+        if (apiKey != null) {
+            val models = runCatching {
+                when (instance.providerType) {
+                    ProviderType.anthropic -> AnthropicModelsApi.fetchModels(
+                        apiKey!!,
+                        instance.effectiveBaseURL,
+                        isOAuth = instance.credentialType == ProviderCredential.oauth,
+                        customUserAgent = instance.customUserAgent,
+                    )
+                    ProviderType.gemini -> GeminiModelsApi.fetchModels(apiKey!!)
+                    ProviderType.openAI -> OpenAIModelsApi.fetchModels(
+                        apiKey!!,
+                        instance.effectiveBaseURL,
+                        customUserAgent = instance.customUserAgent,
+                    )
+                    ProviderType.openRouter -> OpenRouterModelsApi.fetchModels(apiKey!!)
+                    ProviderType.xAI -> com.openminis.app.provider.xai.XAIModelsApi.fetchModelsOAuth()
+                    ProviderType.kimiCode -> OpenAIModelsApi.fetchModels(
+                        apiKey!!,
+                        instance.effectiveBaseURL ?: "${com.openminis.app.auth.KimiDeviceFlow.CODING_API_BASE}/v1",
+                        customUserAgent = instance.customUserAgent,
+                    )
+                }
+            }.getOrElse {
+                android.util.Log.e("ProviderRepo", "fetchAvailableModels error: ${it.message}", it)
+                emptyList()
+            }
+            if (models.isNotEmpty()) return models
+        }
+
+        return ModelsDevApi.fetchModels(modelsDevBaseURL(instance))
+    }
 
     suspend fun refreshModels(instance: ProviderInstance) {
         var apiKey = loadApiKey(instance.id)

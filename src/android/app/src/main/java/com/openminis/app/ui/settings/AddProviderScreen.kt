@@ -469,7 +469,6 @@ private fun ColumnScope.ApiKeyConfigSection(
     initialAppendV1: Boolean? = null,
     onSaved: () -> Unit,
 ) {
-    val scope = rememberCoroutineScope()
     var showApiKeyPlaintext by remember { mutableStateOf(false) }
     var appendV1Suffix by remember {
         mutableStateOf(initialAppendV1 ?: (providerType != ProviderType.gemini))
@@ -609,8 +608,8 @@ private fun ColumnScope.ApiKeyConfigSection(
             if (apiKey.isNotBlank()) {
                 providerRepository.saveApiKey(instance.id, apiKey.trim())
             }
-            // Auto-refresh models in background (fetches from API or falls back to models.dev)
-            scope.launch { providerRepository.refreshModels(instance) }
+            // Models are fetched explicitly from the provider detail screen,
+            // where the user chooses which ones to add.
             onSaved()
         },
         modifier = Modifier
@@ -716,8 +715,7 @@ private fun ColumnScope.OAuthConfigSection(
                     credentialType = ProviderCredential.oauth,
                 )
                 providerRepository.addInstance(instance)
-                // Auto-refresh models (fetches from API or falls back to models.dev)
-                scope.launch { providerRepository.refreshModels(instance) }
+                // Models are fetched explicitly from the provider detail screen.
                 onSaved()
             },
             modifier = Modifier
@@ -880,7 +878,7 @@ private fun ColumnScope.OAuthConfigSection(
                 providerRepository.addInstance(instance)
                 // Store the manual token as API key — ProviderFactory uses loadApiKey() for all credential types
                 providerRepository.saveApiKey(instance.id, manualToken.trim())
-                scope.launch { providerRepository.refreshModels(instance) }
+                // Models are fetched explicitly from the provider detail screen.
                 onSaved()
             },
             modifier = Modifier
