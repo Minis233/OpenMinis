@@ -867,7 +867,8 @@
     <string name="provider_detail_remove_selected_models">移除所选模型</string>
     <string name="provider_detail_remove_selected_models_confirm">确定永久删除选中的 %1$d 个模型吗？之后仍可重新获取并添加。</string>
     <string name="provider_detail_available_models">可用模型</string>
-    <string name="provider_detail_hide_selected_models">隐藏已选模型</string>
+    <string name="provider_detail_hide_selected_models_action">隐藏所选模型</string>
+    <string name="provider_detail_hide_selected_models_confirm">确定隐藏选中的 %1$d 个模型吗？之后可从模型菜单中重新显示。</string>
     <string name="provider_detail_deselect_all_models">全部反选</string>
     <string name="provider_detail_select_all_count">全选（%1$d）</string>
     <string name="provider_detail_filter_models">输入模型名称进行筛选</string>

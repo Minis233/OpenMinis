@@ -7,13 +7,15 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -114,6 +116,7 @@ fun ProviderDetailScreen(
     // from the active list and remain available in the fetched catalog.
     var isBatchSelecting by remember { mutableStateOf(false) }
     var selectedEntryIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var showBatchHideDialog by remember { mutableStateOf(false) }
     var showBatchRemoveDialog by remember { mutableStateOf(false) }
     // [T-android-model-row-hide-action] Id of the entry whose long-press menu is
     // open. Keyed by id rather than holding the ModelEntry so the menu re-reads
@@ -623,6 +626,17 @@ fun ProviderDetailScreen(
                                     Icon(Icons.Filled.SelectAll, contentDescription = stringResource(R.string.provider_detail_select_all_models))
                                 }
                                 IconButton(
+                                    onClick = { showBatchHideDialog = true },
+                                    enabled = selectedEntryIds.isNotEmpty(),
+                                ) {
+                                    Icon(
+                                        Icons.Filled.VisibilityOff,
+                                        contentDescription = stringResource(R.string.provider_detail_hide_selected_models_action),
+                                        tint = if (selectedEntryIds.isNotEmpty()) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+                                    )
+                                }
+                                IconButton(
                                     onClick = { showBatchRemoveDialog = true },
                                     enabled = selectedEntryIds.isNotEmpty(),
                                 ) {
@@ -859,6 +873,22 @@ fun ProviderDetailScreen(
         )
     }
 
+    if (showBatchHideDialog) {
+        MinisAlertDialog(
+            onDismissRequest = { showBatchHideDialog = false },
+            title = stringResource(R.string.provider_detail_hide_selected_models_action),
+            text = stringResource(R.string.provider_detail_hide_selected_models_confirm, selectedEntryIds.size),
+            confirmText = stringResource(R.string.provider_detail_hide_model),
+            onConfirm = {
+                providerRepository.hideEntries(selectedEntryIds)
+                AppLogger.info(TAG, "Batch hidden ${selectedEntryIds.size} model entries")
+                selectedEntryIds = emptySet()
+                isBatchSelecting = false
+                showBatchHideDialog = false
+            },
+        )
+    }
+
     if (showBatchRemoveDialog) {
         MinisAlertDialog(
             onDismissRequest = { showBatchRemoveDialog = false },
@@ -924,6 +954,8 @@ private fun AvailableModelsSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .fillMaxHeight(0.92f)
+                .imePadding()
+                .navigationBarsPadding()
                 .padding(horizontal = 16.dp),
         ) {
             Row(
@@ -969,7 +1001,10 @@ private fun AvailableModelsSheet(
             )
             Spacer(Modifier.height(8.dp))
 
-            LazyColumn(modifier = Modifier.weight(1f)) {
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(bottom = 8.dp),
+            ) {
                 items(filtered, key = { it.id }) { model ->
                     val selected = model.id in selectedIds
                     SettingsRow(

@@ -1230,6 +1230,23 @@ class ProviderRepository(private val context: Context) {
         saveConfig(config)
     }
 
+    /** Batch-hide selected models while keeping them available for later restore. */
+    fun hideEntries(entryIds: Set<String>): Unit = synchronized(configLock) {
+        if (entryIds.isEmpty()) return@hideEntries
+        ensureConfigLoaded()
+        val config = workingCopy()
+        for (index in config.modelEntries.indices) {
+            val entry = config.modelEntries[index]
+            if (entry.id in entryIds && !entry.isHidden) {
+                config.modelEntries[index] = entry.copy(
+                    isHidden = true,
+                    userModifiedAt = System.currentTimeMillis(),
+                )
+            }
+        }
+        saveConfig(config)
+    }
+
     /**
      * Batch-delete selected model entries and clean every reference to them.
      */
