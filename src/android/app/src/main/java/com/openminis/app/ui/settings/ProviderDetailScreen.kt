@@ -53,6 +53,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -118,6 +119,7 @@ fun ProviderDetailScreen(
     var isBatchSelecting by remember { mutableStateOf(false) }
     var selectedEntryIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var showBatchHideDialog by remember { mutableStateOf(false) }
+    var showBatchShowDialog by remember { mutableStateOf(false) }
     var showBatchRemoveDialog by remember { mutableStateOf(false) }
     // [T-android-model-row-hide-action] Id of the entry whose long-press menu is
     // open. Keyed by id rather than holding the ModelEntry so the menu re-reads
@@ -637,6 +639,20 @@ fun ProviderDetailScreen(
                                         else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
                                     )
                                 }
+                                val hasSelectedHidden = entries.any {
+                                    it.id in selectedEntryIds && it.isHidden
+                                }
+                                IconButton(
+                                    onClick = { showBatchShowDialog = true },
+                                    enabled = hasSelectedHidden,
+                                ) {
+                                    Icon(
+                                        Icons.Filled.Visibility,
+                                        contentDescription = stringResource(R.string.provider_detail_show_selected_models_action),
+                                        tint = if (hasSelectedHidden) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+                                    )
+                                }
                                 IconButton(
                                     onClick = { showBatchRemoveDialog = true },
                                     enabled = selectedEntryIds.isNotEmpty(),
@@ -890,6 +906,22 @@ fun ProviderDetailScreen(
         )
     }
 
+    if (showBatchShowDialog) {
+        MinisAlertDialog(
+            onDismissRequest = { showBatchShowDialog = false },
+            title = stringResource(R.string.provider_detail_show_selected_models_action),
+            text = stringResource(R.string.provider_detail_show_selected_models_confirm, selectedEntryIds.size),
+            confirmText = stringResource(R.string.provider_detail_show_model),
+            onConfirm = {
+                providerRepository.showEntries(selectedEntryIds)
+                AppLogger.info(TAG, "Batch shown ${selectedEntryIds.size} model entries")
+                selectedEntryIds = emptySet()
+                isBatchSelecting = false
+                showBatchShowDialog = false
+            },
+        )
+    }
+
     if (showBatchRemoveDialog) {
         MinisAlertDialog(
             onDismissRequest = { showBatchRemoveDialog = false },
@@ -950,7 +982,11 @@ private fun AvailableModelsSheet(
     val filteredIds = filtered.mapTo(mutableSetOf()) { it.id }
     val allFilteredSelected = filteredIds.isNotEmpty() && filteredIds.all { it in selectedIds }
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()

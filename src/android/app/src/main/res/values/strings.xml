@@ -1042,6 +1042,8 @@
     <string name="provider_detail_hide_selected_models_action">Hide selected models</string>
     <string name="provider_detail_hide_selected_models_confirm">Hide %1$d selected models? You can show them again from the model menu.</string>
     <string name="provider_detail_hide_selected_models">Hide selected models</string>
+    <string name="provider_detail_show_selected_models_action">Unhide selected models</string>
+    <string name="provider_detail_show_selected_models_confirm">Unhide the selected hidden models?</string>
     <string name="provider_detail_deselect_all_models">Deselect all</string>
     <string name="provider_detail_select_all_count">Select all (%1$d)</string>
     <string name="provider_detail_filter_models">Enter model name to filter</string>
