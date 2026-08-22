@@ -1048,6 +1048,9 @@
     <string name="provider_detail_select_all_count">Select all (%1$d)</string>
     <string name="provider_detail_filter_models">Enter model name to filter</string>
     <string name="provider_detail_no_models_fetched">No models were returned. Check the API key, base URL, and network.</string>
+    <string name="provider_detail_model_order">Model order</string>
+    <string name="provider_detail_order_provider">Provider order</string>
+    <string name="provider_detail_order_az">A–Z</string>
     <string name="provider_detail_sign_out">Sign Out</string>
     <string name="provider_detail_sign_in">Sign In</string>
     <string name="provider_detail_save_key">Save Key</string>

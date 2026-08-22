@@ -40,6 +40,7 @@ import androidx.compose.material.icons.filled.CheckBoxOutlineBlank
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.Visibility
@@ -53,12 +54,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -68,6 +68,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -95,6 +98,7 @@ import com.openminis.app.ui.components.MinisTextButton
 import com.openminis.app.ui.components.SectionTextField
 
 private const val TAG = "ProviderDetail"
+private enum class ModelCatalogOrder { PROVIDER, AZ }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -967,43 +971,69 @@ private fun AvailableModelsSheet(
     onDismiss: () -> Unit,
     onApply: (Set<String>) -> Unit,
 ) {
+    val context = LocalContext.current
+    val sortPrefs = remember(context) {
+        context.getSharedPreferences("model_catalog_picker", android.content.Context.MODE_PRIVATE)
+    }
+    var order by remember {
+        mutableStateOf(
+            runCatching {
+                ModelCatalogOrder.valueOf(sortPrefs.getString("order", ModelCatalogOrder.PROVIDER.name)!!)
+            }.getOrDefault(ModelCatalogOrder.PROVIDER),
+        )
+    }
+    var showSortMenu by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     var hideSelected by remember { mutableStateOf(false) }
     var selectedIds by remember(initiallySelectedIds, models) {
         mutableStateOf(initiallySelectedIds.toSet())
     }
     val keywords = query.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
-    // Preserve the exact order returned by the provider API. Filtering only
-    // removes rows from view; it never reorders the remaining catalog.
-    val filtered = models.filter { model ->
+    val matching = models.filter { model ->
         (!hideSelected || model.id !in selectedIds) &&
             keywords.all { keyword ->
                 model.id.contains(keyword, ignoreCase = true) ||
                     model.displayName.contains(keyword, ignoreCase = true)
             }
     }
+    val filtered = when (order) {
+        ModelCatalogOrder.PROVIDER -> matching
+        ModelCatalogOrder.AZ -> matching.sortedWith(
+            compareBy<LLMModel> { it.displayName.lowercase(java.util.Locale.ROOT) }
+                .thenBy { it.id.lowercase(java.util.Locale.ROOT) },
+        )
+    }
     val filteredIds = filtered.mapTo(mutableSetOf()) { it.id }
     val allFilteredSelected = filteredIds.isNotEmpty() && filteredIds.all { it in selectedIds }
 
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(
+    Dialog(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        // Force the sheet host itself to the full available window. Setting a
-        // fixed height only on its child was insufficient: Material3 still
-        // recalculated the sheet anchor from transient filtered content and
-        // collapsed after "hide selected". Keeping the host full-height makes
-        // the anchor invariant; only the LazyColumn changes its item count.
-        modifier = Modifier.fillMaxSize(),
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+        ),
     ) {
-        Column(
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .fillMaxHeight()
-                .imePadding()
-                .navigationBarsPadding()
-                .padding(horizontal = 16.dp),
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.32f)),
+            contentAlignment = Alignment.BottomCenter,
         ) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .fillMaxHeight(0.75f),
+                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 1.dp,
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .imePadding()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 16.dp),
+                ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1036,6 +1066,42 @@ private fun AvailableModelsSheet(
                     modifier = Modifier.weight(1f),
                 )
                 Switch(checked = hideSelected, onCheckedChange = { hideSelected = it })
+                Box {
+                    IconButton(onClick = { showSortMenu = true }) {
+                        Icon(Icons.Filled.Sort, contentDescription = stringResource(R.string.provider_detail_model_order))
+                    }
+                    DropdownMenu(
+                        expanded = showSortMenu,
+                        onDismissRequest = { showSortMenu = false },
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.provider_detail_order_provider)) },
+                            leadingIcon = {
+                                if (order == ModelCatalogOrder.PROVIDER) {
+                                    Icon(Icons.Filled.CheckBox, contentDescription = null)
+                                }
+                            },
+                            onClick = {
+                                order = ModelCatalogOrder.PROVIDER
+                                sortPrefs.edit().putString("order", order.name).apply()
+                                showSortMenu = false
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.provider_detail_order_az)) },
+                            leadingIcon = {
+                                if (order == ModelCatalogOrder.AZ) {
+                                    Icon(Icons.Filled.CheckBox, contentDescription = null)
+                                }
+                            },
+                            onClick = {
+                                order = ModelCatalogOrder.AZ
+                                sortPrefs.edit().putString("order", order.name).apply()
+                                showSortMenu = false
+                            },
+                        )
+                    }
+                }
             }
 
             SectionTextField(
@@ -1085,6 +1151,8 @@ private fun AvailableModelsSheet(
                 Spacer(Modifier.width(8.dp))
                 MinisButton(onClick = { onApply(selectedIds) }) {
                     Text(stringResource(R.string.common_save))
+                }
+            }
                 }
             }
         }

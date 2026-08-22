@@ -876,6 +876,9 @@
     <string name="provider_detail_select_all_count">全选（%1$d）</string>
     <string name="provider_detail_filter_models">输入模型名称进行筛选</string>
     <string name="provider_detail_no_models_fetched">未获取到模型，请检查 API 密钥、接口地址和网络。</string>
+    <string name="provider_detail_model_order">模型顺序</string>
+    <string name="provider_detail_order_provider">提供商顺序</string>
+    <string name="provider_detail_order_az">A–Z</string>
     <string name="provider_detail_sign_out">退出登录</string>
     <string name="provider_detail_sign_in">登录</string>
     <string name="provider_detail_save_key">保存密钥</string>
