@@ -1184,6 +1184,41 @@ class ProviderRepository(private val context: Context) {
         saveConfig(config)
     }
 
+    /**
+     * Batch-remove models from a provider screen.
+     *
+     * Custom entries are deleted. API-reported entries are hidden instead of
+     * physically removed because the next /models refresh would recreate them;
+     * hiding is the durable equivalent of RikkaHub's deselection model.
+     * Group and agent-loop references are pruned only for entries truly deleted.
+     */
+    fun removeEntries(entryIds: Set<String>): Unit = synchronized(configLock) {
+        if (entryIds.isEmpty()) return@removeEntries
+        ensureConfigLoaded()
+        val config = workingCopy()
+        val deletedIds = config.modelEntries
+            .filter { it.id in entryIds && it.isCustom }
+            .mapTo(mutableSetOf()) { it.id }
+
+        config.modelEntries.removeAll { it.id in deletedIds }
+        for (index in config.modelEntries.indices) {
+            val entry = config.modelEntries[index]
+            if (entry.id in entryIds && !entry.isCustom && !entry.isHidden) {
+                config.modelEntries[index] = entry.copy(
+                    isHidden = true,
+                    userModifiedAt = System.currentTimeMillis(),
+                )
+            }
+        }
+        if (deletedIds.isNotEmpty()) {
+            config.modelGroups.forEach { group ->
+                group.memberEntryIds.removeAll { it in deletedIds }
+            }
+            config.agentLoopModelEntryIds.removeAll { it in deletedIds }
+        }
+        saveConfig(config)
+    }
+
     // --- Model Group management ---
 
     fun addGroup(group: ModelGroup): Unit = synchronized(configLock) {

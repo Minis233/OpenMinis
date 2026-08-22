@@ -581,7 +581,27 @@ class ChatViewModel(
      * pushes, but `remember { … }` inside `ChatScreen` does not. Mirrors iOS
      * `AIChatView` which binds against `vm.inputText`.
      */
-    private val _inputText = MutableStateFlow("")
+    /**
+     * Composer drafts are persisted per route/session so Android process death
+     * (swiping Minis away or the OS reclaiming it in background) does not erase
+     * unsent text. SharedPreferences is deliberately used here instead of the
+     * chat database: draft routes have no session row before the first send.
+     */
+    private val composerDraftPrefs by lazy {
+        context.getSharedPreferences("chat_composer_drafts", Context.MODE_PRIVATE)
+    }
+    private fun composerDraftKey(): String = "draft_$sessionId"
+    private fun loadComposerDraft(): String =
+        composerDraftPrefs.getString(composerDraftKey(), "").orEmpty()
+    private fun updateInputText(value: String) {
+        _inputText.value = value
+        val editor = composerDraftPrefs.edit()
+        if (value.isEmpty()) editor.remove(composerDraftKey())
+        else editor.putString(composerDraftKey(), value)
+        editor.apply()
+    }
+
+    private val _inputText = MutableStateFlow(loadComposerDraft())
     val inputText: StateFlow<String> = _inputText.asStateFlow()
 
     /**
@@ -617,7 +637,7 @@ class ChatViewModel(
     val listState: LazyListState = LazyListState(0, 0)
 
     fun setInputText(value: String) {
-        _inputText.value = value
+        updateInputText(value)
     }
 
     /**
@@ -639,7 +659,7 @@ class ChatViewModel(
         } else {
             current.trimEnd() + " " + cleaned + " "
         }
-        _inputText.value = joined
+        updateInputText(joined)
     }
 
     private val _isStreaming = MutableStateFlow(false)
@@ -2918,7 +2938,7 @@ class ChatViewModel(
     /** Dialog dismissed — restore the text to the composer so it isn't lost. */
     fun cancelCompactBeforeSend() {
         _showCompactBeforeSendPrompt.value = false
-        pendingSendText?.let { _inputText.value = it }
+        pendingSendText?.let { updateInputText(it) }
         pendingSendText = null
     }
 
@@ -5404,7 +5424,7 @@ class ChatViewModel(
                 PreSendContextAction.PROCEED -> {}
                 PreSendContextAction.COMPACT_THEN_SEND -> {
                     pendingSendText = text
-                    _inputText.value = ""
+                    updateInputText("")
                     compactAndSendPending()
                     return
                 }
@@ -5412,7 +5432,7 @@ class ChatViewModel(
                     // Park the text on the VM (not the composer) so the dialog
                     // owns it; cancelCompactBeforeSend puts it back.
                     pendingSendText = text
-                    _inputText.value = ""
+                    updateInputText("")
                     _showCompactBeforeSendPrompt.value = true
                     return
                 }

@@ -1033,6 +1033,11 @@
     <string name="provider_detail_delete_model">Delete Model</string>
     <string name="provider_detail_hide_model">Hide Model</string>
     <string name="provider_detail_show_model">Show Model</string>
+    <string name="provider_detail_batch_manage_models">Manage Models</string>
+    <string name="provider_detail_selected_models">Selected: %1$d</string>
+    <string name="provider_detail_select_all_models">Select all models</string>
+    <string name="provider_detail_remove_selected_models">Remove selected models</string>
+    <string name="provider_detail_remove_selected_models_confirm">Remove %1$d selected models? API-reported models will be hidden so they stay removed after refresh; custom models will be deleted.</string>
     <string name="provider_detail_sign_out">Sign Out</string>
     <string name="provider_detail_sign_in">Sign In</string>
     <string name="provider_detail_save_key">Save Key</string>

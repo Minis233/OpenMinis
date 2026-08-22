@@ -27,6 +27,10 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MovieCreation
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.filled.CheckBox
+import androidx.compose.material.icons.filled.CheckBoxOutlineBlank
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.Delete
@@ -98,6 +102,12 @@ fun ProviderDetailScreen(
     // mirrors DebugProviderMutationMethods note "Built-in entries can't be
     // deleted — set isHidden=true instead".
     var entryToDelete by remember { mutableStateOf<com.openminis.app.data.model.ModelEntry?>(null) }
+    // RikkaHub-style batch management: selected API models are hidden (so a
+    // later refresh does not bring them back), while selected custom models
+    // are deleted. Selection mode is intentionally local to this screen.
+    var isBatchSelecting by remember { mutableStateOf(false) }
+    var selectedEntryIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var showBatchRemoveDialog by remember { mutableStateOf(false) }
     // [T-android-model-row-hide-action] Id of the entry whose long-press menu is
     // open. Keyed by id rather than holding the ModelEntry so the menu re-reads
     // the CURRENT entry after a hide toggle — holding a stale copy would leave
@@ -554,8 +564,59 @@ fun ProviderDetailScreen(
                         tint = MaterialTheme.colorScheme.primary,
                     )
                 },
-                showDivider = entries.isNotEmpty() || true,
+                showDivider = true,
             )
+
+            if (entries.isNotEmpty()) {
+                SettingsRow(
+                    title = if (isBatchSelecting) {
+                        stringResource(R.string.provider_detail_selected_models, selectedEntryIds.size)
+                    } else {
+                        stringResource(R.string.provider_detail_batch_manage_models)
+                    },
+                    onClick = {
+                        if (isBatchSelecting) {
+                            isBatchSelecting = false
+                            selectedEntryIds = emptySet()
+                        } else {
+                            isBatchSelecting = true
+                        }
+                    },
+                    showChevron = false,
+                    trailing = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (isBatchSelecting) {
+                                IconButton(onClick = {
+                                    selectedEntryIds = if (selectedEntryIds.size == entries.size) {
+                                        emptySet()
+                                    } else {
+                                        entries.mapTo(mutableSetOf()) { it.id }
+                                    }
+                                }) {
+                                    Icon(Icons.Filled.SelectAll, contentDescription = stringResource(R.string.provider_detail_select_all_models))
+                                }
+                                IconButton(
+                                    onClick = { showBatchRemoveDialog = true },
+                                    enabled = selectedEntryIds.isNotEmpty(),
+                                ) {
+                                    Icon(
+                                        Icons.Filled.Delete,
+                                        contentDescription = stringResource(R.string.provider_detail_remove_selected_models),
+                                        tint = if (selectedEntryIds.isNotEmpty()) MaterialTheme.colorScheme.error
+                                        else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+                                    )
+                                }
+                            }
+                            Icon(
+                                if (isBatchSelecting) Icons.Filled.Close else Icons.Filled.SelectAll,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    },
+                    showDivider = true,
+                )
+            }
 
             entries.forEachIndexed { idx, entry ->
                 // Drive both tap and long-press from a Box wrapper so we
@@ -571,30 +632,31 @@ fun ProviderDetailScreen(
                         // model from its detail screen.
                         .then(if (entry.isHidden) Modifier.alpha(0.45f) else Modifier)
                         .combinedClickable(
-                            onClick = { onModelEntryClick(entry.id) },
-                            // [T-android-model-row-hide-action] Long-press now
-                            // opens a menu instead of going straight to delete.
-                            // Hiding was previously reachable ONLY by opening
-                            // the model's detail screen, flipping the
-                            // Visibility switch and pressing Save — five steps
-                            // for what iOS does with one tap on an eye button
-                            // in this very list (ProviderInstanceDetailView).
-                            //
-                            // A menu rather than a trailing icon button because
-                            // the row's trailing slot is a FIXED 72dp capability
-                            // -badge area, deliberately sized so the chevron
-                            // lands at the same x on every row; adding a button
-                            // there would reintroduce the ragged column that
-                            // sizing exists to prevent.
-                            //
-                            // It also fills a dead gesture: long-press used to
-                            // be null for built-in entries, so they had no
-                            // context action at all. They still cannot be
-                            // deleted (the repo re-creates them from
-                            // ProviderType.builtInModels on the next refresh),
-                            // but hiding is exactly the supported way to get one
-                            // out of the picker.
-                            onLongClick = { menuEntryId = entry.id },
+                            onClick = {
+                                if (isBatchSelecting) {
+                                    selectedEntryIds = if (entry.id in selectedEntryIds) {
+                                        selectedEntryIds - entry.id
+                                    } else {
+                                        selectedEntryIds + entry.id
+                                    }
+                                } else {
+                                    onModelEntryClick(entry.id)
+                                }
+                            },
+                            // Keep the existing single-entry context menu on
+                            // long-press. Once batch mode is enabled from the
+                            // toolbar, long-press toggles the row just like tap.
+                            onLongClick = {
+                                if (isBatchSelecting) {
+                                    selectedEntryIds = if (entry.id in selectedEntryIds) {
+                                        selectedEntryIds - entry.id
+                                    } else {
+                                        selectedEntryIds + entry.id
+                                    }
+                                } else {
+                                    menuEntryId = entry.id
+                                }
+                            },
                         ),
                 ) {
                     // [T-android-model-capability-output-tags] (XIN msg 38847)
@@ -618,22 +680,24 @@ fun ProviderDetailScreen(
                         // clickable that would swallow the long-press. The
                         // wrapping Box owns both gestures.
                         onClick = null,
-                        showChevron = true,
+                        showChevron = !isBatchSelecting,
                         showDivider = idx != entries.lastIndex,
-                        // [T-android-settings-ui-md3] #8 two-line row (name + id)
-                        // uses the MD3 double-line height (72dp).
+                        // In batch mode the fixed trailing slot becomes a
+                        // checkbox; otherwise it keeps capability badges.
                         minHeight = 72.dp,
-                        // #9 The capability-icon area has a FIXED width so the
-                        // trailing chevron lands at the same x on every row,
-                        // regardless of how many badges (0–4) a model has —
-                        // previously the chevron slid left/right per row and the
-                        // column looked ragged. Icons right-align within the slot.
                         trailing = {
                             Box(
                                 modifier = Modifier.width(72.dp),
                                 contentAlignment = Alignment.CenterEnd,
                             ) {
-                                if (hasBadge) {
+                                if (isBatchSelecting) {
+                                    Icon(
+                                        if (entry.id in selectedEntryIds) Icons.Filled.CheckBox
+                                        else Icons.Filled.CheckBoxOutlineBlank,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                    )
+                                } else if (hasBadge) {
                                     ModalityIconsRow(inputModalities, outputModalities)
                                 }
                             }
@@ -645,7 +709,7 @@ fun ProviderDetailScreen(
                     // pressed. Delete stays custom-only, matching the previous
                     // long-press behaviour and the repo's constraint.
                     DropdownMenu(
-                        expanded = menuEntryId == entry.id,
+                        expanded = !isBatchSelecting && menuEntryId == entry.id,
                         onDismissRequest = { menuEntryId = null },
                     ) {
                         DropdownMenuItem(
@@ -752,6 +816,23 @@ fun ProviderDetailScreen(
                 AppLogger.info(TAG, "Deleted provider instance ${instance.id} (${instance.label})")
                 showDeleteDialog = false
                 onBack()
+            },
+        )
+    }
+
+    if (showBatchRemoveDialog) {
+        MinisAlertDialog(
+            onDismissRequest = { showBatchRemoveDialog = false },
+            title = stringResource(R.string.provider_detail_remove_selected_models),
+            text = stringResource(R.string.provider_detail_remove_selected_models_confirm, selectedEntryIds.size),
+            confirmText = stringResource(R.string.common_delete),
+            isDestructive = true,
+            onConfirm = {
+                providerRepository.removeEntries(selectedEntryIds)
+                AppLogger.info(TAG, "Batch removed/hidden ${selectedEntryIds.size} model entries")
+                selectedEntryIds = emptySet()
+                isBatchSelecting = false
+                showBatchRemoveDialog = false
             },
         )
     }

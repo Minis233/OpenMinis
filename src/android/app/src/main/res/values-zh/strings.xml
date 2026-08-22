@@ -861,6 +861,11 @@
     <string name="provider_detail_delete_model">Delete Model</string>
     <string name="provider_detail_hide_model">隐藏模型</string>
     <string name="provider_detail_show_model">显示模型</string>
+    <string name="provider_detail_batch_manage_models">批量管理模型</string>
+    <string name="provider_detail_selected_models">已选择：%1$d</string>
+    <string name="provider_detail_select_all_models">全选模型</string>
+    <string name="provider_detail_remove_selected_models">移除所选模型</string>
+    <string name="provider_detail_remove_selected_models_confirm">确定移除选中的 %1$d 个模型吗？API 获取的模型会被隐藏，以免刷新后重新出现；自定义模型会被删除。</string>
     <string name="provider_detail_sign_out">退出登录</string>
     <string name="provider_detail_sign_in">登录</string>
     <string name="provider_detail_save_key">保存密钥</string>
