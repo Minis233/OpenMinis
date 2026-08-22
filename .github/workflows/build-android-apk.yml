@@ -1,0 +1,77 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/model-sync-batch-drafts
+    paths:
+      - "src/android/**"
+      - "src/shared/**"
+      - "deps/build_proot.sh"
+      - "scripts/prepare_android_sandbox.sh"
+      - ".github/workflows/build-android-apk.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout fork branch and submodules
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 1
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android build packages
+        run: |
+          yes | sdkmanager --licenses >/dev/null
+          sdkmanager "platforms;android-36" "build-tools;35.0.0" "ndk;28.0.13004108" "cmake;3.22.1"
+          sudo apt-get update
+          sudo apt-get install -y make curl tar xz-utils zstd binutils
+
+      - name: Prepare public build customization
+        run: cp src/android/app/provider-customization.properties.example src/android/app/provider-customization.properties
+
+      - name: Build Android sandbox assets
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/28.0.13004108
+        run: |
+          ./deps/build_proot.sh
+          ./scripts/prepare_android_sandbox.sh
+
+      - name: Build debug APK
+        working-directory: src/android
+        run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
+
+      - name: Verify sandbox payload
+        run: |
+          APK=$(find src/android/app/build/outputs/apk/debug -name '*.apk' | head -1)
+          test -n "$APK"
+          unzip -l "$APK" | grep -E 'libproot\.so|libproot-loader\.so|libproot-loader32\.so|alpine-minirootfs\.tar\.gz'
+          cp "$APK" OpenMinis-feature-debug.apk
+          sha256sum OpenMinis-feature-debug.apk > OpenMinis-feature-debug.apk.sha256
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: OpenMinis-feature-debug-apk
+          path: |
+            OpenMinis-feature-debug.apk
+            OpenMinis-feature-debug.apk.sha256
+          if-no-files-found: error
+          retention-days: 30
