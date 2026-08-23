@@ -993,7 +993,7 @@ private fun AvailableModelsSheet(
         initiallySelectedIds.mapTo(mutableSetOf(), ::modelCatalogKey)
     }
     var selectedIds by remember(initiallySelectedIds, catalog) {
-        mutableStateOf(
+        mutableStateOf<Set<String>>(
             catalog.filter { modelCatalogKey(it.id) in initiallySelectedKeys }
                 .mapTo(mutableSetOf()) { it.id },
         )
