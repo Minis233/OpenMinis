@@ -38,6 +38,8 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.CheckBox
 import androidx.compose.material.icons.filled.CheckBoxOutlineBlank
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
@@ -1066,38 +1068,44 @@ private fun AvailableModelsSheet(
                 )
             }
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 2.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
+                Spacer(Modifier.weight(1f))
                 Text(
                     stringResource(R.string.provider_detail_available_models),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                 )
-                MinisSmallTextButton(onClick = {
-                    selectedIds = if (allFilteredSelected) {
-                        selectedIds - filteredIds
-                    } else {
-                        selectedIds + filteredIds
+                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                    MinisSmallTextButton(onClick = {
+                        selectedIds = if (allFilteredSelected) {
+                            selectedIds - filteredIds
+                        } else {
+                            selectedIds + filteredIds
+                        }
+                    }) {
+                        Text(
+                            if (allFilteredSelected) stringResource(R.string.provider_detail_deselect_all_models)
+                            else stringResource(R.string.provider_detail_select_all_count, filteredIds.count { it !in selectedIds }),
+                        )
                     }
-                }) {
-                    Text(
-                        if (allFilteredSelected) stringResource(R.string.provider_detail_deselect_all_models)
-                        else stringResource(R.string.provider_detail_select_all_count, filteredIds.count { it !in selectedIds }),
-                    )
                 }
             }
 
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(48.dp),
+                    .height(44.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     stringResource(R.string.provider_detail_hide_selected_models),
                     modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Switch(checked = hideSelected, onCheckedChange = { hideSelected = it })
                 Box {
@@ -1138,14 +1146,22 @@ private fun AvailableModelsSheet(
                 }
             }
 
-            SectionTextField(
-                value = query,
-                onValueChange = { query = it },
-                placeholder = stringResource(R.string.provider_detail_filter_models),
-                trailingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                singleLine = true,
-            )
-            Spacer(Modifier.height(8.dp))
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp),
+                shape = RoundedCornerShape(22.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            ) {
+                SectionTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = stringResource(R.string.provider_detail_filter_models),
+                    trailingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                    singleLine = true,
+                )
+            }
+            Spacer(Modifier.height(6.dp))
 
             LazyColumn(
                 modifier = Modifier.weight(1f),
@@ -1154,23 +1170,37 @@ private fun AvailableModelsSheet(
             ) {
                 items(filtered, key = { it.id }) { model ->
                     val selected = model.id in selectedIds
-                    SettingsRow(
-                        title = model.displayName,
-                        subtitle = model.id.takeIf { it != model.displayName },
-                        onClick = {
-                            selectedIds = if (selected) selectedIds - model.id else selectedIds + model.id
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 2.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (selected) {
+                            MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
+                        } else {
+                            Color.Transparent
                         },
-                        showChevron = false,
-                        trailing = {
-                            Icon(
-                                if (selected) Icons.Filled.Remove else Icons.Filled.Add,
-                                contentDescription = null,
-                                tint = if (selected) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-                            )
-                        },
-                        showDivider = true,
-                        minHeight = 64.dp,
-                    )
+                    ) {
+                        SettingsRow(
+                            title = model.displayName,
+                            subtitle = model.id.takeIf { it != model.displayName },
+                            onClick = {
+                                selectedIds = if (selected) selectedIds - model.id else selectedIds + model.id
+                            },
+                            showChevron = false,
+                            trailing = {
+                                Icon(
+                                    if (selected) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked,
+                                    contentDescription = null,
+                                    tint = if (selected) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.outline,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            },
+                            showDivider = false,
+                            minHeight = 60.dp,
+                        )
+                    }
                 }
             }
 
