@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -62,6 +63,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -99,6 +101,7 @@ import com.openminis.app.ui.components.SectionTextField
 
 private const val TAG = "ProviderDetail"
 private enum class ModelCatalogOrder { PROVIDER, AZ }
+private fun modelCatalogKey(id: String): String = id.trim().lowercase(java.util.Locale.ROOT)
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -985,12 +988,20 @@ private fun AvailableModelsSheet(
     var showSortMenu by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     var hideSelected by remember { mutableStateOf(false) }
-    var selectedIds by remember(initiallySelectedIds, models) {
-        mutableStateOf(initiallySelectedIds.toSet())
+    val catalog = remember(models) { models.distinctBy { modelCatalogKey(it.id) } }
+    val initiallySelectedKeys = remember(initiallySelectedIds) {
+        initiallySelectedIds.mapTo(mutableSetOf(), ::modelCatalogKey)
     }
+    var selectedIds by remember(initiallySelectedIds, catalog) {
+        mutableStateOf(
+            catalog.filter { modelCatalogKey(it.id) in initiallySelectedKeys }
+                .mapTo(mutableSetOf()) { it.id },
+        )
+    }
+    val selectedKeys = selectedIds.mapTo(mutableSetOf(), ::modelCatalogKey)
     val keywords = query.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
-    val matching = models.filter { model ->
-        (!hideSelected || model.id !in selectedIds) &&
+    val matching = catalog.filter { model ->
+        (!hideSelected || modelCatalogKey(model.id) !in selectedKeys) &&
             keywords.all { keyword ->
                 model.id.contains(keyword, ignoreCase = true) ||
                     model.displayName.contains(keyword, ignoreCase = true)
@@ -1005,6 +1016,10 @@ private fun AvailableModelsSheet(
     }
     val filteredIds = filtered.mapTo(mutableSetOf()) { it.id }
     val allFilteredSelected = filteredIds.isNotEmpty() && filteredIds.all { it in selectedIds }
+    val listState = rememberLazyListState()
+    LaunchedEffect(hideSelected) {
+        listState.scrollToItem(0)
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -1023,7 +1038,7 @@ private fun AvailableModelsSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .fillMaxHeight(0.75f),
-                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
                 color = MaterialTheme.colorScheme.surface,
                 tonalElevation = 1.dp,
             ) {
@@ -1034,6 +1049,22 @@ private fun AvailableModelsSheet(
                         .navigationBarsPadding()
                         .padding(horizontal = 16.dp),
                 ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp, bottom = 6.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(32.dp)
+                        .height(4.dp)
+                        .background(
+                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
+                            RoundedCornerShape(2.dp),
+                        ),
+                )
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1041,7 +1072,8 @@ private fun AvailableModelsSheet(
             ) {
                 Text(
                     stringResource(R.string.provider_detail_available_models),
-                    style = MaterialTheme.typography.titleLarge,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
                 )
                 MinisSmallTextButton(onClick = {
                     selectedIds = if (allFilteredSelected) {
@@ -1058,7 +1090,9 @@ private fun AvailableModelsSheet(
             }
 
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
@@ -1115,6 +1149,7 @@ private fun AvailableModelsSheet(
 
             LazyColumn(
                 modifier = Modifier.weight(1f),
+                state = listState,
                 contentPadding = PaddingValues(bottom = 8.dp),
             ) {
                 items(filtered, key = { it.id }) { model ->
